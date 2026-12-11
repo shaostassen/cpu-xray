@@ -12,6 +12,7 @@ pub mod coherence;
 pub mod hierarchy;
 pub mod pipeline;
 pub mod prefetch;
+pub mod probe;
 pub mod trace_io;
 
 use alloc::vec::Vec;

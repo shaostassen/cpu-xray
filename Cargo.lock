@@ -12,3 +12,10 @@ dependencies = [
 [[package]]
 name = "xray-core"
 version = "0.1.0"
+
+[[package]]
+name = "xray-wasm"
+version = "0.1.0"
+dependencies = [
+ "xray-core",
+]

@@ -42,24 +42,31 @@ if [[ ! -d "$SITE_DIR" ]]; then
 fi
 
 DEST="$SITE_DIR/src/components/cpu-xray"
+WASM_DEST="$SITE_DIR/public/wasm"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-mkdir -p "$STAGE/components" "$STAGE/data"
+mkdir -p "$STAGE/components" "$STAGE/data" "$STAGE/lib"
 
 cp "$REPO_ROOT/web/src/App.tsx" "$STAGE/App.tsx"
 cp "$REPO_ROOT/web/src/types.ts" "$STAGE/types.ts"
 cp "$REPO_ROOT/web/src/xray.css" "$STAGE/xray.css"
 cp "$REPO_ROOT/web/src/components/"*.tsx "$STAGE/components/"
+cp "$REPO_ROOT/web/src/lib/wasmProbe.ts" "$STAGE/lib/wasmProbe.ts"
 cp "$REPO_ROOT/web/src/data/xray-bundle.json" "$STAGE/data/xray-bundle.json"
 
 if [[ $APPLY -eq 1 ]]; then
-  mkdir -p "$DEST"
+  mkdir -p "$DEST" "$WASM_DEST"
   rsync -a --delete "$STAGE/" "$DEST/"
-  echo "synced cpu-xray instrument -> $DEST"
+  cp "$REPO_ROOT/web/public/wasm/xray-core.wasm" "$WASM_DEST/xray-core.wasm"
+  echo "synced cpu-xray instrument -> $DEST (+ $WASM_DEST/xray-core.wasm)"
 else
   if [[ ! -d "$DEST" ]]; then
     echo "drift: $DEST does not exist (pass --apply to create)"
     exit 1
   fi
   diff -ru "$DEST" "$STAGE"
+  cmp -s "$REPO_ROOT/web/public/wasm/xray-core.wasm" "$WASM_DEST/xray-core.wasm" || {
+    echo "drift: $WASM_DEST/xray-core.wasm differs"
+    exit 1
+  }
 fi

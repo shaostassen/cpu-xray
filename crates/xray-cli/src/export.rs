@@ -2,12 +2,12 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use xray_core::branch::BranchPredictorKind;
+use xray_core::HardwareProfile;
 use xray_core::cache::{MesiState, ReplacementPolicy};
 use xray_core::pipeline::{SimConfig, SimInspection, simulate_system_with_inspection};
 use xray_core::prefetch::PrefetchMode;
+use xray_core::probe::run_synthetic_probe;
 use xray_core::trace_io::decode_trace;
-use xray_core::{EventKind, HardwareProfile, TraceEvent};
 
 use crate::asm_guard::{
     AsmFunctionProfile, DriftStatus, evaluate_codegen_drift, extract_asm_function_text,
@@ -219,39 +219,7 @@ pub fn run_probe_query(
     prefetch: PrefetchMode,
     dependent: bool,
 ) -> Result<SimInspection, String> {
-    let bytes = ws_kb.clamp(4, 8192) * 1024;
-    let step = stride.clamp(8, 4096);
-    let mut events = Vec::new();
-    for _pass in 0..3 {
-        for off in (0..bytes).step_by(step) {
-            let addr = 0x1000_0000u64 + off as u64;
-            let kind = if dependent {
-                EventKind::DependentLoad { addr, size: 8 }
-            } else {
-                EventKind::Load { addr, size: 8 }
-            };
-            events.push(TraceEvent {
-                core_id: 0,
-                pc: 0x1000,
-                kind,
-            });
-            events.push(TraceEvent {
-                core_id: 0,
-                pc: 0x1004,
-                kind: EventKind::Compute { cycles: 1 },
-            });
-        }
-    }
-    let cfg = SimConfig {
-        num_cores: 1,
-        replacement: policy,
-        prefetch,
-        branch_predictor: BranchPredictorKind::GShare {
-            entries: 1024,
-            history_bits: 10,
-        },
-    };
-    simulate_system_with_inspection(profile, &cfg, &events, 96)
+    run_synthetic_probe(profile, ws_kb, stride, policy, prefetch, dependent, 96)
         .map_err(|e| format!("probe sim error: {e:?}"))
 }
 

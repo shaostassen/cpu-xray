@@ -1,22 +1,23 @@
 "use client";
 
 import { useState } from "react";
+import { runWasmProbe } from "../lib/wasmProbe";
 import type { CapacityPoint, SimInspectionJson } from "../types";
 
 interface Props {
   activeProfile: string;
   sweep: CapacityPoint[];
-  staticOnly?: boolean;
 }
 
-export function CapacityCliffChart({ activeProfile, sweep, staticOnly = false }: Props) {
+export function CapacityCliffChart({ activeProfile, sweep }: Props) {
   const [wsKb, setWsKb] = useState(64);
   const [stride, setStride] = useState(64);
   const [policy, setPolicy] = useState("tree_plru");
   const [prefetch, setPrefetch] = useState("next_line_and_stride");
   const [dependent, setDependent] = useState(false);
   const [liveResult, setLiveResult] = useState<SimInspectionJson | null>(null);
-  const [probeMode, setProbeMode] = useState<"static" | "live" | "offline">("static");
+  const [probeSource, setProbeSource] = useState<"idle" | "wasm" | "server" | "fallback">("idle");
+  const [busy, setBusy] = useState(false);
 
   const points = sweep.filter((p) => p.profile === activeProfile);
   const matchedPoint = points.find((p) => p.ws_kb === wsKb) ?? points[0];
@@ -39,9 +40,21 @@ export function CapacityCliffChart({ activeProfile, sweep, staticOnly = false }:
     .join(" ");
 
   async function runLiveProbe() {
-    if (staticOnly) {
-      setProbeMode("offline");
+    setBusy(true);
+    try {
+      const data = await runWasmProbe({
+        profile: activeProfile,
+        wsKb,
+        stride,
+        policy,
+        prefetch,
+        dependent,
+      });
+      setLiveResult(data);
+      setProbeSource("wasm");
       return;
+    } catch {
+      // Fall back to /api/probe when running under xray serve without wasm, or pre-computed point.
     }
     try {
       const qs = new URLSearchParams({
@@ -54,14 +67,16 @@ export function CapacityCliffChart({ activeProfile, sweep, staticOnly = false }:
       });
       const resp = await fetch(`/api/probe?${qs.toString()}`);
       if (!resp.ok) {
-        setProbeMode("offline");
+        setProbeSource("fallback");
         return;
       }
       const data = (await resp.json()) as SimInspectionJson;
       setLiveResult(data);
-      setProbeMode("live");
+      setProbeSource("server");
     } catch {
-      setProbeMode("offline");
+      setProbeSource("fallback");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -174,26 +189,35 @@ export function CapacityCliffChart({ activeProfile, sweep, staticOnly = false }:
           </select>
         </label>
         <div className="field" style={{ justifyContent: "flex-end" }}>
-          <button type="button" className="active" onClick={runLiveProbe}>
-            {staticOnly ? "Inspect Sweep Point" : "Run xray-core Probe"}
+          <button
+            type="button"
+            className="active"
+            disabled={busy}
+            onClick={() => {
+              void runLiveProbe().finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Running xray-core…" : "Run xray-core (WASM)"}
           </button>
         </div>
       </div>
 
-      {probeMode === "live" && liveResult && (
+      {(probeSource === "wasm" || probeSource === "server") && liveResult && (
         <div className="metric-box">
-          <span className="tag tag-hit">LIVE XRAY-CORE</span>{" "}
+          <span className="tag tag-hit">
+            {probeSource === "wasm" ? "WASM XRAY-CORE" : "LIVE XRAY-CORE"}
+          </span>{" "}
           cycles=<strong>{liveResult.total_cycles.toLocaleString()}</strong> | ipc={liveResult.ipc.toFixed(2)} |
           L1 miss={(liveResult.l1.miss_rate * 100).toFixed(1)}% | L2 miss={(liveResult.l2.miss_rate * 100).toFixed(1)}% |
           DRAM reads={liveResult.dram_reads.toLocaleString()} | pf hits={liveResult.prefetch.useful_hits}
         </div>
       )}
-      {probeMode === "offline" && matchedPoint && (
+      {probeSource === "fallback" && matchedPoint && (
         <div className="metric-box">
-          <span className="tag tag-warn">STATIC EXPORT</span>{" "}
+          <span className="tag tag-warn">SWEEP FALLBACK</span>{" "}
           ws={matchedPoint.ws_kb} KiB | L1 miss={matchedPoint.l1_miss_pct.toFixed(1)}% |
           DRAM miss={matchedPoint.l2_miss_pct.toFixed(1)}% | dram_reads={matchedPoint.dram_reads.toLocaleString()} |
-          cycles={matchedPoint.cycles.toLocaleString()} (run <code>xray serve</code> locally for arbitrary stride/policy sweeps).
+          cycles={matchedPoint.cycles.toLocaleString()}.
         </div>
       )}
     </div>

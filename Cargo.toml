@@ -3,7 +3,15 @@ resolver = "2"
 members = [
   "crates/xray-core",
   "crates/xray-cli",
+  "crates/xray-wasm",
 ]
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
 
 [workspace.package]
 version = "0.1.0"

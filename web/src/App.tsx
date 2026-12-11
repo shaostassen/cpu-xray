@@ -10,10 +10,9 @@ import "./xray.css";
 
 export interface AppProps {
   chrome?: boolean;
-  staticOnly?: boolean;
 }
 
-export function App({ chrome = true, staticOnly = false }: AppProps = {}) {
+export function App({ chrome = true }: AppProps = {}) {
   const [bundle] = useState<XrayBundle>(initialBundle as XrayBundle);
   const [kernelId, setKernelId] = useState<string>(bundle.kernels[0]?.id ?? "aos_vs_soa");
   const [profileName, setProfileName] = useState<"m2_approx" | "x86_server_approx">("m2_approx");
@@ -195,7 +194,6 @@ export function App({ chrome = true, staticOnly = false }: AppProps = {}) {
       <CapacityCliffChart
         activeProfile={profileName}
         sweep={bundle.capacity_sweep}
-        staticOnly={staticOnly}
       />
 
       <section className="panel" aria-labelledby="xray-asm-heading">
