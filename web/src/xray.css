@@ -1,0 +1,333 @@
+.xray-instrument {
+  --x-bg: var(--e-bg, #050a06);
+  --x-panel: #09120b;
+  --x-panel-alt: #0d1910;
+  --x-border: #1e3a25;
+  --x-border-bright: #346841;
+  --x-text: #d7f2dc;
+  --x-muted: #93b89b;
+  --x-hit: var(--e-hi, #3ddc84);
+  --x-warn: var(--e-warn, #f0b429);
+  --x-miss: var(--e-bad, #ff6b6b);
+  --x-info: var(--e-cya, #4cc9f0);
+  --x-compute: #2a7f4e;
+  --x-l2: var(--e-warn, #d99b26);
+  --x-coh: #ff8c69;
+  --x-branch: var(--e-vio, #d98cff);
+
+  font-family: var(--font-jetbrains-mono, ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace);
+  color: var(--x-text);
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.xray-instrument * {
+  box-sizing: border-box;
+}
+
+.xray-instrument.xray-standalone {
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.xray-instrument .panel {
+  background: var(--x-panel);
+  border: 1px solid var(--x-border);
+  padding: 12px 14px;
+}
+
+.xray-instrument .panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--x-border);
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.xray-instrument .panel-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--x-hit);
+}
+
+.xray-instrument .topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.xray-instrument .brand-title {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0.1em;
+  color: var(--x-hit);
+  filter: drop-shadow(0 0 6px rgba(61, 220, 132, 0.35));
+}
+
+.xray-instrument .brand-sub {
+  margin: 2px 0 0;
+  color: var(--x-muted);
+  font-size: 11px;
+}
+
+.xray-instrument .btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.xray-instrument button,
+.xray-instrument select {
+  font-family: inherit;
+  font-size: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--x-panel-alt);
+  color: var(--x-text);
+  border: 1px solid var(--x-border);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.xray-instrument button:hover,
+.xray-instrument select:hover {
+  border-color: var(--x-border-bright);
+}
+
+.xray-instrument button:focus-visible,
+.xray-instrument select:focus-visible,
+.xray-instrument input:focus-visible {
+  outline: 2px solid var(--x-hit);
+  outline-offset: 2px;
+}
+
+.xray-instrument button.active {
+  border-color: var(--x-hit);
+  color: var(--x-hit);
+  background: #0d2113;
+}
+
+.xray-instrument .truth-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.xray-instrument .metric-box {
+  background: var(--x-panel-alt);
+  border: 1px solid var(--x-border);
+  padding: 8px 10px;
+}
+
+.xray-instrument .metric-label {
+  font-size: 11px;
+  color: var(--x-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.xray-instrument .metric-val {
+  font-size: 18px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.xray-instrument .metric-sub {
+  font-size: 11px;
+  color: var(--x-muted);
+  margin-top: 2px;
+}
+
+.xray-instrument .two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.xray-instrument .tag {
+  display: inline-block;
+  padding: 2px 6px;
+  font-size: 11px;
+  border: 1px solid var(--x-border);
+  background: var(--x-panel-alt);
+}
+
+.xray-instrument .tag-hit {
+  color: var(--x-hit);
+  border-color: var(--x-hit);
+}
+
+.xray-instrument .tag-warn {
+  color: var(--x-warn);
+  border-color: var(--x-warn);
+}
+
+.xray-instrument .tag-miss {
+  color: var(--x-miss);
+  border-color: var(--x-miss);
+}
+
+.xray-instrument .tag-info {
+  color: var(--x-info);
+  border-color: var(--x-info);
+}
+
+.xray-instrument .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--x-muted);
+}
+
+.xray-instrument .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.xray-instrument .swatch {
+  width: 10px;
+  height: 10px;
+  display: inline-block;
+}
+
+.xray-instrument .table-scroll {
+  overflow-x: auto;
+}
+
+.xray-instrument table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.xray-instrument th,
+.xray-instrument td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--x-border);
+  white-space: nowrap;
+}
+
+.xray-instrument th {
+  color: var(--x-muted);
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.xray-instrument .heatmap-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.xray-instrument .heatmap-row {
+  display: grid;
+  grid-template-columns: 60px repeat(auto-fit, minmax(46px, 1fr));
+  gap: 3px;
+  align-items: center;
+}
+
+.xray-instrument .heatmap-set {
+  font-size: 11px;
+  color: var(--x-muted);
+}
+
+.xray-instrument .way-cell {
+  border: 1px solid var(--x-border);
+  padding: 4px 5px;
+  font-size: 10px;
+  display: flex;
+  justify-content: space-between;
+  background: #070d08;
+}
+
+.xray-instrument .way-cell.valid-E {
+  border-color: var(--x-hit);
+  color: var(--x-hit);
+}
+
+.xray-instrument .way-cell.valid-M {
+  border-color: var(--x-warn);
+  color: var(--x-warn);
+}
+
+.xray-instrument .way-cell.valid-S {
+  border-color: var(--x-info);
+  color: var(--x-info);
+}
+
+.xray-instrument .way-cell.pf {
+  border-style: dashed;
+}
+
+.xray-instrument .scrubber-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.xray-instrument .scrubber-controls input[type="range"] {
+  flex: 1;
+  min-width: 140px;
+  min-height: 44px;
+  accent-color: var(--x-hit);
+}
+
+.xray-instrument .asm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+}
+
+.xray-instrument pre.asm-box {
+  margin: 0;
+  padding: 10px;
+  background: #040805;
+  border: 1px solid var(--x-border);
+  max-height: 280px;
+  overflow: auto;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #c2e8c9;
+}
+
+.xray-instrument .probe-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.xray-instrument .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--x-muted);
+}
+
+.xray-instrument .svg-scope {
+  width: 100%;
+  display: block;
+  background: #040805;
+  border: 1px solid var(--x-border);
+}

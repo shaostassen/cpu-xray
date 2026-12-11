@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/xray-core",
+  "crates/xray-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Shao Stassen <shao@shaostassen.com>"]

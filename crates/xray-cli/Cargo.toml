@@ -1,0 +1,13 @@
+[package]
+name = "xray-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "xray"
+path = "src/main.rs"
+
+[dependencies]
+xray-core = { path = "../xray-core" }

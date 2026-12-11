@@ -1,0 +1,27 @@
+{
+  "name": "cpu-xray-web",
+  "version": "0.1.0",
+  "description": "CRT microarchitecture oscilloscope instrument over xray-core traces and silicon calibrations.",
+  "license": "MIT",
+  "author": "Shao Stassen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "validate": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.6.0",
+    "typescript": "^5.8.2",
+    "vite": "^7.0.0"
+  }
+}
