@@ -566,3 +566,26 @@ pub fn run_sweep_point(
         sim,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_points_are_valid_and_strictly_monotonic_per_kernel() {
+        for kernel_id in ["matmul_naive_vs_tiled", "pointer_chase"] {
+            assert!(find_kernel(kernel_id).is_some());
+            let pts: Vec<_> = SWEEP_POINTS
+                .iter()
+                .filter(|p| p.kernel_id == kernel_id)
+                .collect();
+            assert!(pts.len() >= 4);
+            for w in pts.windows(2) {
+                assert!(
+                    w[1].working_set_bytes > w[0].working_set_bytes,
+                    "sweep working set must increase for {kernel_id}"
+                );
+            }
+        }
+    }
+}

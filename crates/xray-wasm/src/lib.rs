@@ -243,3 +243,67 @@ pub unsafe extern "C" fn xray_simulate_trace(
 pub extern "C" fn xray_result_len() -> usize {
     RESULT_BUF.with(|cell| cell.borrow().len())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xray_core::{EventKind, TraceEvent};
+    use xray_core::trace_io::encode_trace;
+
+    unsafe fn read_result_string(ptr: *const u8) -> String {
+        let len = xray_result_len();
+        let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
+        String::from_utf8(bytes.to_vec()).expect("valid utf8 json")
+    }
+
+    #[test]
+    fn wasm_probe_returns_expected_json_metrics() {
+        let ptr = xray_probe(0, 64, 64, 0, 3, 0);
+        let out = unsafe { read_result_string(ptr) };
+        assert!(out.contains("\"total_cycles\":"));
+        assert!(out.contains("\"l1_sets\":"));
+        assert!(!out.contains("\"error\""));
+    }
+
+    #[test]
+    fn wasm_simulate_trace_executes_encoded_trace_and_frees_buffer() {
+        let events = [
+            TraceEvent {
+                core_id: 0,
+                pc: 0x1000,
+                kind: EventKind::Load {
+                    addr: 0x40000,
+                    size: 8,
+                },
+            },
+            TraceEvent {
+                core_id: 0,
+                pc: 0x1004,
+                kind: EventKind::Compute { cycles: 3 },
+            },
+        ];
+        let encoded = encode_trace(&events);
+        let buf = xray_alloc(encoded.len());
+        assert!(!buf.is_null());
+        unsafe {
+            core::ptr::copy_nonoverlapping(encoded.as_ptr(), buf, encoded.len());
+            let res_ptr = xray_simulate_trace(buf, encoded.len(), 0, 1);
+            let out = read_result_string(res_ptr);
+            xray_free(buf, encoded.len());
+            assert!(out.contains("\"ops_executed\":2"));
+            assert!(out.contains("\"frames\":["));
+        }
+    }
+
+    #[test]
+    fn wasm_simulate_trace_rejects_empty_and_corrupt_buffers() {
+        let empty_ptr = unsafe { xray_simulate_trace(core::ptr::null(), 0, 0, 1) };
+        let empty_out = unsafe { read_result_string(empty_ptr) };
+        assert_eq!(empty_out, "{\"error\":\"EmptyTrace\"}");
+
+        let bad = b"NOT_XRAY_TRACE_16B";
+        let bad_ptr = unsafe { xray_simulate_trace(bad.as_ptr(), bad.len(), 0, 1) };
+        let bad_out = unsafe { read_result_string(bad_ptr) };
+        assert!(bad_out.contains("\"error\":\"BadMagic\""));
+    }
+}
