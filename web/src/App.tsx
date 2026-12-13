@@ -4,6 +4,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import initialBundle from "./data/xray-bundle.json";
 import { CacheHeatmap } from "./components/CacheHeatmap";
 import { CapacityCliffChart } from "./components/CapacityCliffChart";
+import { SiliconSweepPanel } from "./components/SiliconSweepPanel";
 import { StallWaterfall } from "./components/StallWaterfall";
 import { runWasmTraceFile } from "./lib/wasmProbe";
 import type { SimInspectionJson, XrayBundle } from "./types";
@@ -271,6 +272,11 @@ export function App({ chrome = true }: AppProps = {}) {
       <CapacityCliffChart
         activeProfile={profileName}
         sweep={bundle.capacity_sweep}
+      />
+
+      <SiliconSweepPanel
+        activeKernelId={kernel.id}
+        sweeps={bundle.silicon_sweeps ?? []}
       />
 
       <section className="panel" aria-labelledby="xray-asm-heading">

@@ -360,3 +360,40 @@
   background: #040805;
   border: 1px solid var(--x-border);
 }
+
+.xray-instrument .sweep-table-wrap {
+  margin-top: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--x-border);
+  background: #040805;
+}
+
+.xray-instrument .sweep-table-wrap:focus-visible {
+  outline: 2px solid var(--x-hit);
+  outline-offset: 2px;
+}
+
+.xray-instrument .sweep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  text-align: right;
+}
+
+.xray-instrument .sweep-table th,
+.xray-instrument .sweep-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--x-border);
+  white-space: nowrap;
+}
+
+.xray-instrument .sweep-table th {
+  color: var(--x-muted);
+  font-weight: 600;
+  background: var(--x-panel-alt);
+}
+
+.xray-instrument .sweep-table th:first-child,
+.xray-instrument .sweep-table td:first-child {
+  text-align: left;
+}

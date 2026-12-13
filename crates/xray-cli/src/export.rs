@@ -13,7 +13,8 @@ use crate::asm_guard::{
     AsmFunctionProfile, DriftStatus, evaluate_codegen_drift, extract_asm_function_text,
 };
 use crate::kernel_runner::{
-    KERNELS, KernelSpec, benchmark_kernel_pair, compile_binary, run_kernel_binary,
+    KERNELS, KernelSpec, SWEEP_POINTS, SweepRow, benchmark_kernel_pair, compile_binary,
+    run_kernel_binary, run_sweep_point,
 };
 use crate::stats::ComparisonVerdict;
 
@@ -223,10 +224,82 @@ pub fn run_probe_query(
         .map_err(|e| format!("probe sim error: {e:?}"))
 }
 
-pub fn export_bundle_json(root: &Path, out_path: &Path, trials: usize) -> Result<(), String> {
-    export_bundle_json_with_limits(root, out_path, trials, 96, 24, 64)
+struct FormattedVerdict {
+    verdict: String,
+    speedup_json: String,
+    err_pct_json: String,
+    t_stat_json: String,
+    delta_pct_json: String,
 }
 
+fn format_verdict(verdict: &ComparisonVerdict, sim_speedup: Option<f64>) -> FormattedVerdict {
+    match verdict {
+        ComparisonVerdict::Significant {
+            speedup_median,
+            delta_pct,
+            t_stat,
+            ..
+        } => {
+            let err_pct_json = match sim_speedup {
+                Some(sim_spd) => {
+                    let err = ((sim_spd - *speedup_median) / speedup_median.max(1e-9)) * 100.0;
+                    format!("{err:.2}")
+                }
+                None => "null".to_string(),
+            };
+            FormattedVerdict {
+                verdict: "SIGNIFICANT".to_string(),
+                speedup_json: format!("{speedup_median:.4}"),
+                err_pct_json,
+                t_stat_json: format!("{t_stat:.2}"),
+                delta_pct_json: format!("{delta_pct:.2}"),
+            }
+        }
+        ComparisonVerdict::Refused {
+            reason,
+            speedup_median,
+            ..
+        } => FormattedVerdict {
+            verdict: reason.clone(),
+            speedup_json: format!("{speedup_median:.4}"),
+            err_pct_json: "null".to_string(),
+            t_stat_json: "null".to_string(),
+            delta_pct_json: "0.0".to_string(),
+        },
+    }
+}
+
+pub fn collect_silicon_sweeps(root: &Path, trials: usize) -> Result<Vec<SweepRow>, String> {
+    let profile = if cfg!(target_arch = "aarch64") {
+        HardwareProfile::M2_APPROX
+    } else {
+        HardwareProfile::X86_SERVER_APPROX
+    };
+    let sweep_trials = trials.clamp(5, 9);
+    SWEEP_POINTS
+        .iter()
+        .map(|pt| run_sweep_point(root, pt, &profile, 2, sweep_trials))
+        .collect()
+}
+
+pub fn export_bundle_pair(
+    root: &Path,
+    full_out_path: &Path,
+    compact_out_path: &Path,
+    trials: usize,
+) -> Result<(), String> {
+    let sweeps = collect_silicon_sweeps(root, trials)?;
+    export_bundle_json_internal(root, full_out_path, trials, 96, 24, 64, &sweeps)?;
+    export_bundle_json_internal(root, compact_out_path, trials, 24, 6, 20, &sweeps)
+}
+
+#[allow(dead_code)]
+pub fn export_bundle_json(root: &Path, out_path: &Path, trials: usize) -> Result<(), String> {
+    let sweeps = collect_silicon_sweeps(root, trials)?;
+    export_bundle_json_internal(root, out_path, trials, 96, 24, 64, &sweeps)
+}
+
+#[allow(dead_code)]
 pub fn export_bundle_json_with_limits(
     root: &Path,
     out_path: &Path,
@@ -234,6 +307,27 @@ pub fn export_bundle_json_with_limits(
     max_frames: usize,
     max_sets: usize,
     max_asm_lines: usize,
+) -> Result<(), String> {
+    let sweeps = collect_silicon_sweeps(root, trials)?;
+    export_bundle_json_internal(
+        root,
+        out_path,
+        trials,
+        max_frames,
+        max_sets,
+        max_asm_lines,
+        &sweeps,
+    )
+}
+
+fn export_bundle_json_internal(
+    root: &Path,
+    out_path: &Path,
+    trials: usize,
+    max_frames: usize,
+    max_sets: usize,
+    max_asm_lines: usize,
+    sweeps: &[SweepRow],
 ) -> Result<(), String> {
     if let Some(parent) = out_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
@@ -308,6 +402,59 @@ pub fn export_bundle_json_with_limits(
     }
     json.push_str("],\n");
 
+    json.push_str("  \"silicon_sweeps\": [\n");
+    for (s_idx, row) in sweeps.iter().enumerate() {
+        let pt = &row.point;
+        let sim_spd = row
+            .sim
+            .as_ref()
+            .map(|(sa, sb)| sa.total_cycles as f64 / sb.total_cycles.max(1) as f64);
+        let fv = format_verdict(&row.silicon.verdict, sim_spd);
+        let hops = (pt.size * pt.bench_iters).max(1) as f64;
+        let (ns_a_json, ns_b_json) = if pt.kernel_id == "pointer_chase" {
+            (
+                format!("{:.3}", row.silicon.summary_a.median / hops),
+                format!("{:.3}", row.silicon.summary_b.median / hops),
+            )
+        } else {
+            ("null".to_string(), "null".to_string())
+        };
+        let sim_spd_json = match sim_spd {
+            Some(v) => format!("{v:.4}"),
+            None => "null".to_string(),
+        };
+        if s_idx > 0 {
+            json.push_str(",\n");
+        }
+        let _ = write!(
+            json,
+            concat!(
+                "    {{",
+                "\"kernel_id\":{},\"label\":{},\"ws_kb\":{},\"size\":{},\"bench_iters\":{},",
+                "\"med_a_ms\":{:.3},\"cv_a_pct\":{:.2},\"med_b_ms\":{:.3},\"cv_b_pct\":{:.2},",
+                "\"verdict\":{},\"speedup\":{},\"t_stat\":{},\"sim_speedup\":{},",
+                "\"ns_per_hop_a\":{},\"ns_per_hop_b\":{}",
+                "}}"
+            ),
+            json_escape(pt.kernel_id),
+            json_escape(pt.label),
+            pt.working_set_bytes / 1024,
+            pt.size,
+            pt.bench_iters,
+            row.silicon.summary_a.median / 1e6,
+            row.silicon.summary_a.cv * 100.0,
+            row.silicon.summary_b.median / 1e6,
+            row.silicon.summary_b.cv * 100.0,
+            json_escape(&fv.verdict),
+            fv.speedup_json,
+            fv.t_stat_json,
+            sim_spd_json,
+            ns_a_json,
+            ns_b_json,
+        );
+    }
+    json.push_str("\n  ],\n");
+
     json.push_str("  \"kernels\": [\n");
     for (k_idx, spec) in KERNELS.iter().enumerate() {
         let (pure_a, pure_b) = crate::kernel_runner::compile_asm(root, spec, false)?;
@@ -371,35 +518,7 @@ pub fn export_bundle_json_with_limits(
         let x86_sim_spd =
             x86_a.report.total_cycles as f64 / x86_b.report.total_cycles.max(1) as f64;
 
-        let (verdict_str, sil_spd_json, err_pct_json, t_stat_json, delta_pct_json) =
-            match &silicon.verdict {
-                ComparisonVerdict::Significant {
-                    speedup_median,
-                    delta_pct,
-                    t_stat,
-                    ..
-                } => {
-                    let err = ((m2_sim_spd - *speedup_median) / speedup_median.max(1e-9)) * 100.0;
-                    (
-                        "SIGNIFICANT",
-                        format!("{speedup_median:.4}"),
-                        format!("{err:.2}"),
-                        format!("{t_stat:.2}"),
-                        format!("{delta_pct:.2}"),
-                    )
-                }
-                ComparisonVerdict::Refused {
-                    reason,
-                    speedup_median,
-                    ..
-                } => (
-                    reason.as_str(),
-                    format!("{speedup_median:.4}"),
-                    "null".to_string(),
-                    "null".to_string(),
-                    "0.0".to_string(),
-                ),
-            };
+        let fv = format_verdict(&silicon.verdict, Some(m2_sim_spd));
 
         let (title, claim, label_a, label_b) = kernel_metadata(spec.id);
         let simd_suppressed = (pure_a.simd_ops > 0) != (trace_a.simd_ops > 0)
@@ -467,11 +586,11 @@ pub fn export_bundle_json_with_limits(
             silicon.summary_a.cv * 100.0,
             silicon.summary_b.median / 1e6,
             silicon.summary_b.cv * 100.0,
-            json_escape(verdict_str),
-            sil_spd_json,
-            err_pct_json,
-            t_stat_json,
-            delta_pct_json,
+            json_escape(&fv.verdict),
+            fv.speedup_json,
+            fv.err_pct_json,
+            fv.t_stat_json,
+            fv.delta_pct_json,
         );
     }
 

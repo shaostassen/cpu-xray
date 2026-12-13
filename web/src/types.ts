@@ -130,9 +130,28 @@ export interface KernelEntry {
   };
 }
 
+export interface SiliconSweepPoint {
+  kernel_id: string;
+  label: string;
+  ws_kb: number;
+  size: number;
+  bench_iters: number;
+  med_a_ms: number;
+  cv_a_pct: number;
+  med_b_ms: number;
+  cv_b_pct: number;
+  verdict: string;
+  speedup: number;
+  t_stat: number | null;
+  sim_speedup: number | null;
+  ns_per_hop_a: number | null;
+  ns_per_hop_b: number | null;
+}
+
 export interface XrayBundle {
   host: { os: string; arch: string; trials: number };
   profiles: ProfileSummary[];
   capacity_sweep: CapacityPoint[];
+  silicon_sweeps?: SiliconSweepPoint[];
   kernels: KernelEntry[];
 }

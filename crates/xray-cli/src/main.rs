@@ -14,7 +14,7 @@ use xray_core::prefetch::PrefetchMode;
 use xray_core::{EventKind, HardwareProfile, TraceEvent, summarize_trace};
 
 use crate::asm_guard::DriftStatus;
-use crate::export::{export_bundle_json, export_bundle_json_with_limits};
+use crate::export::export_bundle_pair;
 use crate::kernel_runner::{
     KERNELS, SWEEP_POINTS, audit_kernel, calibrate_kernel_pair, find_kernel, repo_root,
     run_sweep_point, simulate_kernel_pair,
@@ -353,9 +353,7 @@ fn main() -> ExitCode {
                 .and_then(|s| s.parse::<usize>().ok())
                 .unwrap_or(11);
             let compact_out = root.join("web/src/data/xray-bundle.json");
-            match export_bundle_json(&root, &out, trials).and_then(|()| {
-                export_bundle_json_with_limits(&root, &compact_out, trials, 24, 6, 20)
-            }) {
+            match export_bundle_pair(&root, &out, &compact_out, trials) {
                 Ok(()) => {
                     println!("exported bundles to {} and {}", out.display(), compact_out.display());
                     ExitCode::SUCCESS
