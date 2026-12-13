@@ -16,7 +16,8 @@ use xray_core::{EventKind, HardwareProfile, TraceEvent, summarize_trace};
 use crate::asm_guard::DriftStatus;
 use crate::export::{export_bundle_json, export_bundle_json_with_limits};
 use crate::kernel_runner::{
-    KERNELS, audit_kernel, calibrate_kernel_pair, find_kernel, repo_root, simulate_kernel_pair,
+    KERNELS, SWEEP_POINTS, audit_kernel, calibrate_kernel_pair, find_kernel, repo_root,
+    run_sweep_point, simulate_kernel_pair,
 };
 use crate::stats::ComparisonVerdict;
 
@@ -365,6 +366,86 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("sweep") => {
+            let root = repo_root();
+            let target = args.get(1).map(String::as_str).unwrap_or("all");
+            let trials = args
+                .get(2)
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(9);
+            let points: Vec<_> = SWEEP_POINTS
+                .iter()
+                .filter(|p| target == "all" || p.kernel_id == target)
+                .copied()
+                .collect();
+            if points.is_empty() {
+                eprintln!("unknown sweep target '{target}'; expected 'all', 'matmul_naive_vs_tiled', or 'pointer_chase'");
+                return ExitCode::from(2);
+            }
+            let profile = if cfg!(target_arch = "aarch64") {
+                HardwareProfile::M2_APPROX
+            } else {
+                HardwareProfile::X86_SERVER_APPROX
+            };
+            println!(
+                "sweep [profile={} | trials={trials} | host={}/{}]",
+                profile.name,
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
+            for pt in points {
+                match run_sweep_point(&root, &pt, &profile, 2, trials) {
+                    Ok(row) => {
+                        let med_a_ms = row.silicon.summary_a.median / 1e6;
+                        let med_b_ms = row.silicon.summary_b.median / 1e6;
+                        let ws_kib = row.point.working_set_bytes as f64 / 1024.0;
+                        let verdict_str = match &row.silicon.verdict {
+                            ComparisonVerdict::Significant {
+                                speedup_median,
+                                delta_pct,
+                                t_stat,
+                                ..
+                            } => format!(
+                                "SIGNIFICANT {speedup_median:.2}x (delta={delta_pct:+.1}%, t={t_stat:.2})"
+                            ),
+                            ComparisonVerdict::Refused {
+                                reason,
+                                speedup_median,
+                                ..
+                            } => format!("REFUSED ({reason}; raw={speedup_median:.2}x)"),
+                        };
+                        let sim_str = match &row.sim {
+                            Some((sa, sb)) => {
+                                let spd = sa.total_cycles as f64 / sb.total_cycles.max(1) as f64;
+                                format!(
+                                    "sim={:.2}x ({}c vs {}c)",
+                                    spd, sa.total_cycles, sb.total_cycles
+                                )
+                            }
+                            None => String::from("sim=skipped (trace>budget)"),
+                        };
+                        println!(
+                            "[{} | {} | {:.0} KiB | size={} bench_iters={}]",
+                            row.point.kernel_id,
+                            row.point.label,
+                            ws_kib,
+                            row.point.size,
+                            row.point.bench_iters
+                        );
+                        println!(
+                            "  silicon_a={med_a_ms:.3}ms (cv={:.1}%) silicon_b={med_b_ms:.3}ms (cv={:.1}%) -> {verdict_str} | {sim_str}",
+                            row.silicon.summary_a.cv * 100.0,
+                            row.silicon.summary_b.cv * 100.0,
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("sweep error on {} ({}): {e}", pt.kernel_id, pt.label);
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            ExitCode::SUCCESS
+        }
         Some("serve") => {
             let root = repo_root();
             let port = args
@@ -381,7 +462,7 @@ fn main() -> ExitCode {
             }
         }
         Some(other) => {
-            eprintln!("unknown subcommand '{other}'; expected 'profiles', 'smoke', 'cache-probe', 'system-probe', 'kernel-audit', 'kernel-sim', 'calibrate', 'export-bundle', or 'serve'");
+            eprintln!("unknown subcommand '{other}'; expected 'profiles', 'smoke', 'cache-probe', 'system-probe', 'kernel-audit', 'kernel-sim', 'calibrate', 'export-bundle', 'sweep', or 'serve'");
             ExitCode::from(2)
         }
     }

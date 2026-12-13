@@ -262,11 +262,22 @@ pub fn benchmark_kernel_pair(
     warmup_runs: usize,
     trials: usize,
 ) -> Result<SiliconBenchReport, String> {
+    benchmark_kernel_pair_sized(root, spec, spec.bench_size, spec.bench_iters, warmup_runs, trials)
+}
+
+pub fn benchmark_kernel_pair_sized(
+    root: &Path,
+    spec: &KernelSpec,
+    size: usize,
+    iters: usize,
+    warmup_runs: usize,
+    trials: usize,
+) -> Result<SiliconBenchReport, String> {
     let pure_bin = compile_binary(root, spec, false)?;
 
     for _ in 0..warmup_runs {
-        let _ = run_kernel_binary(&pure_bin, 'a', spec.bench_size, spec.bench_iters, None)?;
-        let _ = run_kernel_binary(&pure_bin, 'b', spec.bench_size, spec.bench_iters, None)?;
+        let _ = run_kernel_binary(&pure_bin, 'a', size, iters, None)?;
+        let _ = run_kernel_binary(&pure_bin, 'b', size, iters, None)?;
     }
 
     let mut samples_a = Vec::with_capacity(trials);
@@ -274,16 +285,16 @@ pub fn benchmark_kernel_pair(
     for t in 0..trials {
         // Alternate A/B execution order across trials to cancel thermal/frequency drift bias.
         if t % 2 == 0 {
-            let ra = run_kernel_binary(&pure_bin, 'a', spec.bench_size, spec.bench_iters, None)?;
-            let rb = run_kernel_binary(&pure_bin, 'b', spec.bench_size, spec.bench_iters, None)?;
+            let ra = run_kernel_binary(&pure_bin, 'a', size, iters, None)?;
+            let rb = run_kernel_binary(&pure_bin, 'b', size, iters, None)?;
             if spec.require_equal_checksum && ra.checksum != rb.checksum {
                 return Err(format!("pure checksum mismatch on {}: {} != {}", spec.id, ra.checksum, rb.checksum));
             }
             samples_a.push(ra.ns as f64);
             samples_b.push(rb.ns as f64);
         } else {
-            let rb = run_kernel_binary(&pure_bin, 'b', spec.bench_size, spec.bench_iters, None)?;
-            let ra = run_kernel_binary(&pure_bin, 'a', spec.bench_size, spec.bench_iters, None)?;
+            let rb = run_kernel_binary(&pure_bin, 'b', size, iters, None)?;
+            let ra = run_kernel_binary(&pure_bin, 'a', size, iters, None)?;
             if spec.require_equal_checksum && ra.checksum != rb.checksum {
                 return Err(format!("pure checksum mismatch on {}: {} != {}", spec.id, ra.checksum, rb.checksum));
             }
@@ -296,8 +307,8 @@ pub fn benchmark_kernel_pair(
     let summary_b = summarize_samples(&samples_b).ok_or("empty samples b")?;
     let verdict = compare_variants(&samples_a, &samples_b);
 
-    let size_s = spec.bench_size.to_string();
-    let iters_s = spec.bench_iters.to_string();
+    let size_s = size.to_string();
+    let iters_s = iters.to_string();
     let bin_s = pure_bin.to_string_lossy().into_owned();
     let perf_a = crate::perf_runner::run_perf_stat_if_supported(&[
         &bin_s, "--variant", "a", "--size", &size_s, "--iters", &iters_s,
@@ -394,4 +405,164 @@ pub fn simulate_kernel_pair(
     let rep_b = simulate_system(profile, &cfg, &ev_b).map_err(|e| format!("sim b: {e:?}"))?;
 
     Ok((rep_a, rep_b))
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SweepPoint {
+    pub kernel_id: &'static str,
+    pub label: &'static str,
+    pub working_set_bytes: usize,
+    pub size: usize,
+    pub bench_iters: usize,
+    pub sim_iters: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SweepRow {
+    pub point: SweepPoint,
+    pub silicon: SiliconBenchReport,
+    pub sim: Option<(SimReport, SimReport)>,
+}
+
+pub const SWEEP_POINTS: &[SweepPoint] = &[
+    SweepPoint {
+        kernel_id: "matmul_naive_vs_tiled",
+        label: "N=64 (96 KiB < L1d)",
+        working_set_bytes: 3 * 64 * 64 * 8,
+        size: 64,
+        bench_iters: 120,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "matmul_naive_vs_tiled",
+        label: "N=96 (216 KiB > L1d)",
+        working_set_bytes: 3 * 96 * 96 * 8,
+        size: 96,
+        bench_iters: 50,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "matmul_naive_vs_tiled",
+        label: "N=128 (384 KiB)",
+        working_set_bytes: 3 * 128 * 128 * 8,
+        size: 128,
+        bench_iters: 30,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "matmul_naive_vs_tiled",
+        label: "N=256 (1.5 MiB)",
+        working_set_bytes: 3 * 256 * 256 * 8,
+        size: 256,
+        bench_iters: 5,
+        sim_iters: None,
+    },
+    SweepPoint {
+        kernel_id: "matmul_naive_vs_tiled",
+        label: "N=384 (3.4 MiB)",
+        working_set_bytes: 3 * 384 * 384 * 8,
+        size: 384,
+        bench_iters: 2,
+        sim_iters: None,
+    },
+    SweepPoint {
+        kernel_id: "matmul_naive_vs_tiled",
+        label: "N=512 (6.0 MiB)",
+        working_set_bytes: 3 * 512 * 512 * 8,
+        size: 512,
+        bench_iters: 1,
+        sim_iters: None,
+    },
+    SweepPoint {
+        kernel_id: "matmul_naive_vs_tiled",
+        label: "N=1024 (24 MiB > L2)",
+        working_set_bytes: 3 * 1024 * 1024 * 8,
+        size: 1024,
+        bench_iters: 1,
+        sim_iters: None,
+    },
+    SweepPoint {
+        kernel_id: "pointer_chase",
+        label: "1024 nodes (64 KiB < L1d)",
+        working_set_bytes: 1024 * 64,
+        size: 1024,
+        bench_iters: 2048,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "pointer_chase",
+        label: "2048 nodes (128 KiB = L1d)",
+        working_set_bytes: 2048 * 64,
+        size: 2048,
+        bench_iters: 1024,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "pointer_chase",
+        label: "4096 nodes (256 KiB > L1d)",
+        working_set_bytes: 4096 * 64,
+        size: 4096,
+        bench_iters: 512,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "pointer_chase",
+        label: "65536 nodes (4 MiB < L2)",
+        working_set_bytes: 65536 * 64,
+        size: 65536,
+        bench_iters: 32,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "pointer_chase",
+        label: "262144 nodes (16 MiB = L2)",
+        working_set_bytes: 262144 * 64,
+        size: 262144,
+        bench_iters: 8,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "pointer_chase",
+        label: "524288 nodes (32 MiB > L2)",
+        working_set_bytes: 524288 * 64,
+        size: 524288,
+        bench_iters: 4,
+        sim_iters: Some(1),
+    },
+    SweepPoint {
+        kernel_id: "pointer_chase",
+        label: "1048576 nodes (64 MiB DRAM)",
+        working_set_bytes: 1048576 * 64,
+        size: 1048576,
+        bench_iters: 2,
+        sim_iters: None,
+    },
+];
+
+pub fn run_sweep_point(
+    root: &Path,
+    point: &SweepPoint,
+    profile: &HardwareProfile,
+    warmup: usize,
+    trials: usize,
+) -> Result<SweepRow, String> {
+    let spec = find_kernel(point.kernel_id)
+        .ok_or_else(|| format!("unknown sweep kernel '{}'", point.kernel_id))?;
+    let silicon = benchmark_kernel_pair_sized(
+        root,
+        spec,
+        point.size,
+        point.bench_iters,
+        warmup,
+        trials,
+    )?;
+    let sim = match point.sim_iters {
+        Some(iters) => Some(simulate_kernel_pair(root, spec, profile, point.size, iters)?),
+        None => None,
+    };
+    Ok(SweepRow {
+        point: *point,
+        silicon,
+        sim,
+    })
 }
