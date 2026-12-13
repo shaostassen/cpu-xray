@@ -14,6 +14,28 @@ export interface AppProps {
   chrome?: boolean;
 }
 
+function buildDemoFalseSharingTrace(): Uint8Array {
+  // 2 cores storing alternately to different 4B words in the same 64B cache line.
+  const count = 32;
+  const buf = new Uint8Array(16 + count * 24);
+  const dv = new DataView(buf.buffer);
+  const magic = "XRAYTR01";
+  for (let i = 0; i < magic.length; i++) {
+    buf[i] = magic.charCodeAt(i);
+  }
+  dv.setUint32(8, 1, true); // version = 1
+  for (let i = 0; i < count; i++) {
+    const off = 16 + i * 24;
+    const core = i & 1;
+    buf[off] = core;
+    buf[off + 1] = 2; // Store
+    buf[off + 2] = 4; // 4 bytes
+    dv.setUint32(off + 8, 0x2000 + core * 4, true);
+    dv.setUint32(off + 16, 0x80000 + core * 8, true);
+  }
+  return buf;
+}
+
 export function App({ chrome = true }: AppProps = {}) {
   const [bundle] = useState<XrayBundle>(initialBundle as XrayBundle);
   const [kernelId, setKernelId] = useState<string>(bundle.kernels[0]?.id ?? "aos_vs_soa");
@@ -64,6 +86,18 @@ export function App({ chrome = true }: AppProps = {}) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sim = await runWasmTraceFile(bytes, profileName);
       setUploadedTrace({ name: file.name, bytes, sim });
+    } catch (err) {
+      setUploadedTrace(null);
+      setUploadError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const runDemoTrace = async () => {
+    setUploadError(null);
+    try {
+      const bytes = buildDemoFalseSharingTrace();
+      const sim = await runWasmTraceFile(bytes, profileName);
+      setUploadedTrace({ name: "demo-false-sharing.bin", bytes, sim });
     } catch (err) {
       setUploadedTrace(null);
       setUploadError(err instanceof Error ? err.message : String(err));
@@ -132,6 +166,9 @@ export function App({ chrome = true }: AppProps = {}) {
               onChange={(e) => void handleTraceUpload(e)}
             />
           </label>
+          <button type="button" onClick={() => void runDemoTrace()}>
+            Demo .bin (WASM)
+          </button>
           {uploadedTrace && (
             <button
               type="button"

@@ -177,9 +177,31 @@ fn run_system_probe() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn print_help() {
+    println!(
+        "xray — deterministic CPU microarchitecture X-ray & M2/Linux calibrator\n\
+         \n\
+         Subcommands:\n\
+           profiles                        Print built-in M2_APPROX and X86_SERVER_APPROX parameters\n\
+           smoke                           Run minimal core trace-summary smoke check\n\
+           cache-probe                     Sweep synthetic 64B-stride cache working sets\n\
+           system-probe                    Run synthetic microbenchmark scenarios (MLP, coherence, branches)\n\
+           kernel-audit [all|<id>]         Compile pure/-DXRAY_TRACE=1 clang -O2 asm and run drift checks\n\
+           kernel-sim [all|<id>] [N]       Emit .bin XRAYTR01 traces and simulate under M2/x86 profiles\n\
+           calibrate [all|<id>] [trials]   Compare simulator predictions vs silicon medians + Welch-t gate\n\
+           sweep [all|matmul...|pointer...] Measure capacity-cliff crossovers across working sets\n\
+           export-bundle [out] [trials]    Run calibration + sweep and write web/public & compact JSON bundles\n\
+           serve [port]                    Serve web/dist locally with /api/probe fallback"
+    );
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("help" | "-h" | "--help") => {
+            print_help();
+            ExitCode::SUCCESS
+        }
         Some("profiles") | None => {
             print_profile(&HardwareProfile::M2_APPROX);
             print_profile(&HardwareProfile::X86_SERVER_APPROX);
@@ -460,7 +482,7 @@ fn main() -> ExitCode {
             }
         }
         Some(other) => {
-            eprintln!("unknown subcommand '{other}'; expected 'profiles', 'smoke', 'cache-probe', 'system-probe', 'kernel-audit', 'kernel-sim', 'calibrate', 'export-bundle', 'sweep', or 'serve'");
+            eprintln!("unknown subcommand '{other}'; run 'xray --help' for usage");
             ExitCode::from(2)
         }
     }
