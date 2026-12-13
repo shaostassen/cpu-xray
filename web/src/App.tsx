@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import initialBundle from "./data/xray-bundle.json";
 import { CacheHeatmap } from "./components/CacheHeatmap";
 import { CapacityCliffChart } from "./components/CapacityCliffChart";
 import { StallWaterfall } from "./components/StallWaterfall";
-import type { XrayBundle } from "./types";
+import { runWasmTraceFile } from "./lib/wasmProbe";
+import type { SimInspectionJson, XrayBundle } from "./types";
 import "./xray.css";
 
 export interface AppProps {
@@ -16,6 +17,12 @@ export function App({ chrome = true }: AppProps = {}) {
   const [bundle] = useState<XrayBundle>(initialBundle as XrayBundle);
   const [kernelId, setKernelId] = useState<string>(bundle.kernels[0]?.id ?? "aos_vs_soa");
   const [profileName, setProfileName] = useState<"m2_approx" | "x86_server_approx">("m2_approx");
+  const [uploadedTrace, setUploadedTrace] = useState<{
+    name: string;
+    bytes: Uint8Array;
+    sim: SimInspectionJson;
+  } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   useEffect(() => {
     const k = new URLSearchParams(window.location.search).get("kernel");
@@ -25,11 +32,40 @@ export function App({ chrome = true }: AppProps = {}) {
   }, [bundle.kernels]);
 
   const selectKernel = (id: string) => {
+    setUploadedTrace(null);
+    setUploadError(null);
     setKernelId(id);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.set("kernel", id);
       window.history.replaceState(null, "", url);
+    }
+  };
+
+  const switchProfile = async (p: "m2_approx" | "x86_server_approx") => {
+    setProfileName(p);
+    if (uploadedTrace) {
+      try {
+        const sim = await runWasmTraceFile(uploadedTrace.bytes, p);
+        setUploadedTrace({ ...uploadedTrace, sim });
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
+
+  const handleTraceUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadError(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const sim = await runWasmTraceFile(bytes, profileName);
+      setUploadedTrace({ name: file.name, bytes, sim });
+    } catch (err) {
+      setUploadedTrace(null);
+      setUploadError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -65,7 +101,7 @@ export function App({ chrome = true }: AppProps = {}) {
               type="button"
               className={profileName === p ? "active" : ""}
               aria-pressed={profileName === p}
-              onClick={() => setProfileName(p)}
+              onClick={() => void switchProfile(p)}
             >
               {p}
             </button>
@@ -79,17 +115,54 @@ export function App({ chrome = true }: AppProps = {}) {
             <button
               key={k.id}
               type="button"
-              className={k.id === kernel.id ? "active" : ""}
-              aria-current={k.id === kernel.id ? "true" : undefined}
+              className={!uploadedTrace && k.id === kernel.id ? "active" : ""}
+              aria-current={!uploadedTrace && k.id === kernel.id ? "true" : undefined}
               onClick={() => selectKernel(k.id)}
             >
               {k.id}
             </button>
           ))}
+          <label className="upload-btn">
+            <span>Load XRAYTR01 .bin</span>
+            <input
+              type="file"
+              accept=".bin"
+              className="sr-only"
+              onChange={(e) => void handleTraceUpload(e)}
+            />
+          </label>
+          {uploadedTrace && (
+            <button
+              type="button"
+              onClick={() => {
+                setUploadedTrace(null);
+                setUploadError(null);
+              }}
+            >
+              Clear Trace
+            </button>
+          )}
         </div>
-        <p style={{ margin: "10px 0 0", color: "var(--x-text)" }}>
-          <strong>{kernel.title}:</strong> {kernel.claim}
-        </p>
+        {uploadError && (
+          <p style={{ margin: "10px 0 0", color: "var(--x-miss)" }}>
+            <span className="tag tag-miss">REFUSED</span> Invalid trace file: {uploadError}
+          </p>
+        )}
+        {uploadedTrace ? (
+          <p style={{ margin: "10px 0 0", color: "var(--x-info)" }}>
+            <strong>Uploaded Trace ({uploadedTrace.name}):</strong>{" "}
+            {uploadedTrace.sim.ops_executed.toLocaleString()} ops |{" "}
+            {uploadedTrace.sim.total_cycles.toLocaleString()} cycles | IPC{" "}
+            {uploadedTrace.sim.ipc.toFixed(2)} | L1 miss{" "}
+            {(uploadedTrace.sim.l1.miss_rate * 100).toFixed(1)}% | FS{" "}
+            {uploadedTrace.sim.false_sharing_events} | BrMiss{" "}
+            {(uploadedTrace.sim.branches.miss_rate * 100).toFixed(1)}%
+          </p>
+        ) : (
+          <p style={{ margin: "10px 0 0", color: "var(--x-text)" }}>
+            <strong>{kernel.title}:</strong> {kernel.claim}
+          </p>
+        )}
       </nav>
 
       <section className="panel" aria-labelledby="xray-truth-heading">
@@ -174,20 +247,24 @@ export function App({ chrome = true }: AppProps = {}) {
 
       <div className="two-col">
         <StallWaterfall
-          labelA={kernel.label_a}
-          labelB={kernel.label_b}
-          a={simPair.a.breakdown}
-          b={simPair.b.breakdown}
-          totalA={simPair.a.total_cycles}
-          totalB={simPair.b.total_cycles}
+          labelA={uploadedTrace ? uploadedTrace.name : kernel.label_a}
+          labelB={uploadedTrace ? "(baseline off)" : kernel.label_b}
+          a={uploadedTrace ? uploadedTrace.sim.breakdown : simPair.a.breakdown}
+          b={
+            uploadedTrace
+              ? { compute: 0, l1: 0, l2: 0, dram: 0, coherence: 0, branch: 0 }
+              : simPair.b.breakdown
+          }
+          totalA={uploadedTrace ? uploadedTrace.sim.total_cycles : simPair.a.total_cycles}
+          totalB={uploadedTrace ? 0 : simPair.b.total_cycles}
         />
 
         <CacheHeatmap
-          title={`L1d Set/Way Residency & Trace Scrubber (${kernel.num_cores} core)`}
-          setsA={simPair.a.l1_sets}
-          setsB={simPair.b.l1_sets}
-          framesA={kernel.sim_m2.a.frames}
-          framesB={kernel.sim_m2.b.frames}
+          title={`L1d Set/Way Residency & Trace Scrubber (${uploadedTrace ? "WASM trace" : `${kernel.num_cores} core`})`}
+          setsA={uploadedTrace ? uploadedTrace.sim.l1_sets : simPair.a.l1_sets}
+          setsB={uploadedTrace ? [] : simPair.b.l1_sets}
+          framesA={uploadedTrace ? uploadedTrace.sim.frames : kernel.sim_m2.a.frames}
+          framesB={uploadedTrace ? [] : kernel.sim_m2.b.frames}
         />
       </div>
 
