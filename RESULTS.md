@@ -50,6 +50,33 @@ Two sharp empirical boundaries match M2 geometry directly:
 - **128 KiB L1d cliff (`2048 -> 4096` nodes):** Random hop latency jumps `3.44×` (`1.93 ns -> 6.64 ns/hop`), matching simulator predictions (`2.83×` vs `3.18×`). At `64 KiB` warm multi-pass execution hides cold fills (`1.01×` refused), whereas 1-pass `xray-core` still counts cold misses (`3.21×`).
 - **16 MiB L2 -> DRAM cliff (`65536 -> 262144 -> 524288` nodes):** Random latency jumps `9.57×` at `16 MiB` (`7.45 ns -> 71.30 ns/hop`) and reaches `94.90–102.12 ns/hop` at `32–64 MiB`, while hardware deep L2 stream prefetching keeps sequential hops at `2.29–2.98 ns/hop` (**`37.18×`** peak speedup vs single-line `next_line` simulator's `3.97×`).
 
+## Cross-Architecture Check: AMD Ryzen 9 9950X (`linux/x86_64`, `gcc 15.2.0 -O2`)
+
+Measured on `100.65.26.59` (`AMD Ryzen 9 9950X 16-Core`, Ubuntu 26.04, `kernel 7.0.0-43-generic`, `48 KiB` L1d / `1 MiB` L2 per core, `64 MiB` L3 across 2 CCDs = `32 MiB/CCD`). Hardware PMU counters (`perf stat`) were blocked by `kernel.perf_event_paranoid = 4` (`<not supported> cpu-cycles:u`), and `cargo`/`clang` are not installed on the host, so all timings below use `gcc -O2 -std=c11 -pthread` (`CLOCK_MONOTONIC_RAW`) with alternating A/B trials.
+
+### 1. Default 5-Kernel Comparison (`M2` vs `Ryzen 9 9950X`, 11 trials)
+
+| Kernel | `X86_SERVER_APPROX` Sim (`32K L1d / 1M L2`, arm64 trace) | M2 Silicon (`clang 21 -O2`) | Ryzen 9 9950X (`gcc 15.2 -O2`) | 9950X Median A / B (CV%) | Why They Diverge |
+|---|---:|---:|---:|---:|---|
+| `aos_vs_soa` (`N=65536`) | `6.24×` | `3.47×` | **2.41×** (`t = 57.47`) | `5.884 ms` (2.4%) / `2.437 ms` (5.5%) | `gcc -O2` kept `simd=0`; 2-level `x86` model charges `180c` DRAM on cold fills that stay in 9950X L2/L3 |
+| `matmul_naive_vs_tiled` (`N=128`) | `0.57×` | `0.89×` | **1.84×** (`t = 29.92`) | `32.356 ms` (4.8%) / `17.540 ms` (2.9%) | **L1d flip:** `384 KiB` overflows `48 KiB` 9950X L1d (`+1.84×`) while M2's `128 KiB` L1d still favors naive (`0.89×`) |
+| `false_sharing` (`N=2M`) | `98.07×` | `4.44×` | **4.10×** (`t = 9.96`) | `1.667 ms` (22.8%) / `0.407 ms` (28.0%) | Thread spawn jitter dominates sub-ms padded time on both hosts |
+| `branch_threshold` (`N=4096`) | `9.91×` | `4.33×` | **1.15×** (`t = 4.27`) | `1.026 ms` (9.3%) / `0.895 ms` (11.1%) | `gcc -O2 -S` verified `cmov=0, jcc=7`; Zen 5 TAGE memorizes `N=4096` repeating arrays |
+| `pointer_chase` (`N=65536`, `4 MiB`) | `4.43×` | `3.89×` | **10.23×** (`t = 128.05`) | `15.744 ms` (2.3%) / `1.539 ms` (1.6%) | `4 MiB` spills `1 MiB` L2 into 9950X `32 MiB/CCD` L3 (`10.25 ns/hop`), which the 2-level model lacks |
+
+### 2. Capacity-Cliff Contrasts on Ryzen 9 9950X (9 trials)
+
+- **`matmul` crossover (`N=64 → 1024`):** loses at `64` (`0.92×`, `t=-3.05`), breaks even at `96` (`1.00×`, `t=0.56`), flips early at `128` (**`1.88×`**, `t=38.03`), and scales to **`2.92×`** (`256`), **`3.89×`** (`512`), and **`7.83×`** (`1024`, `2669.02 ms` vs `340.91 ms`, `t=65.97`).
+- **`pointer_chase` (`32 KiB → 128 MiB`, `2,097,152` hops/trial):**
+  - `32 KiB` (`< 48K` L1d): **`0.92 ns/hop`** rand vs `0.92 ns/hop` seq (`1.00×`)
+  - `64 KiB` (`> 48K` L1d): **`2.63 ns/hop`** vs `0.96 ns/hop` (`2.73×`) — L1d cliff (M2 was still flat at `64 KiB`)
+  - `256 KiB` (`< 1M` L2): **`2.81 ns/hop`** vs `0.89 ns/hop` (`3.16×`)
+  - `1 MiB` (`= 1M` L2): **`5.40 ns/hop`** vs `0.97 ns/hop` (`5.57×`)
+  - `4 MiB` / `16 MiB` (`< 32M/CCD` L3): **`10.25–10.44 ns/hop`** vs `0.93–0.97 ns/hop` (`10.75–11.02×`)
+  - `32 MiB` (`= 32M/CCD` L3 boundary): **`34.99 ns/hop`** vs `1.18 ns/hop` (`29.75×`)
+  - `64 MiB` / `128 MiB` (`> L3` DDR5 DRAM): **`70.86–79.96 ns/hop`** vs `1.37–1.48 ns/hop` (**`51.88–53.89×`**)
+- **`branch_threshold` TAGE capacity cliff (`7` trials):** holds at **`1.00×`** (`N=1024`, `0.788 / 0.786 ms`), **`1.24×`** (`N=4096`), **`1.99×`** (`N=16384`), then breaks past TAGE table capacity at `N=65536` (**`9.75×`**, `10.977 / 1.126 ms`) and `N=262144` (**`11.13×`**, `11.008 / 0.989 ms`).
+
 ## Reproducing
 
 ```bash
